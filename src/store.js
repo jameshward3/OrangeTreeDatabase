@@ -1,66 +1,46 @@
-import fs from "node:fs";
-import path from "node:path";
-import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
+import { neon } from "@neondatabase/serverless";
 
-const databasePath = process.env.DATABASE_PATH || "./data/orange-trees.sqlite";
-fs.mkdirSync(path.dirname(path.resolve(databasePath)), { recursive: true });
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL is required");
+}
 
-export const db = new Database(databasePath);
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
+const sql = neon(process.env.DATABASE_URL);
 
-db.exec(`
+export const ready = sql`
   CREATE TABLE IF NOT EXISTS trees (
     id TEXT PRIMARY KEY,
-    payload TEXT NOT NULL,
+    payload JSONB NOT NULL,
     source TEXT NOT NULL,
-    archived INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    archived BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
-
+`.then(() => sql`
   CREATE TABLE IF NOT EXISTS findings (
-    id TEXT PRIMARY KEY,
-    tree_id TEXT,
+    id UUID PRIMARY KEY,
+    tree_id TEXT REFERENCES trees(id) ON DELETE SET NULL,
     source TEXT NOT NULL,
     category TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
-    latitude REAL,
-    longitude REAL,
-    payload TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    FOREIGN KEY(tree_id) REFERENCES trees(id) ON DELETE SET NULL
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
-
+`).then(() => sql`
   CREATE INDEX IF NOT EXISTS idx_trees_archived ON trees(archived);
+`).then(() => sql`
   CREATE INDEX IF NOT EXISTS idx_findings_tree_id ON findings(tree_id);
-  CREATE INDEX IF NOT EXISTS idx_findings_created_at ON findings(created_at);
-`);
-
-const treeList = db.prepare("SELECT payload, archived, source, created_at, updated_at FROM trees WHERE (? = 1 OR archived = 0) ORDER BY id");
-const treeGet = db.prepare("SELECT payload, archived, source, created_at, updated_at FROM trees WHERE id = ?");
-const treePut = db.prepare(`
-  INSERT INTO trees (id, payload, source, archived, created_at, updated_at)
-  VALUES (@id, @payload, @source, @archived, @createdAt, @updatedAt)
-  ON CONFLICT(id) DO UPDATE SET
-    payload = excluded.payload,
-    source = excluded.source,
-    archived = excluded.archived,
-    updated_at = excluded.updated_at
-`);
-const treeArchive = db.prepare("UPDATE trees SET archived = 1, updated_at = ? WHERE id = ?");
-
-const findingList = db.prepare("SELECT * FROM findings WHERE (? IS NULL OR tree_id = ?) ORDER BY created_at DESC");
-const findingPut = db.prepare(`
-  INSERT INTO findings (id, tree_id, source, category, notes, latitude, longitude, payload, created_at, updated_at)
-  VALUES (@id, @treeId, @source, @category, @notes, @latitude, @longitude, @payload, @createdAt, @updatedAt)
+`).then(() => sql`
+  CREATE INDEX IF NOT EXISTS idx_findings_created_at ON findings(created_at DESC);
 `);
 
 function parseTree(row) {
   if (!row) return null;
   return {
-    ...JSON.parse(row.payload),
+    ...row.payload,
     archived: Boolean(row.archived),
     source: row.source,
     createdAt: row.created_at,
@@ -70,7 +50,7 @@ function parseTree(row) {
 
 function parseFinding(row) {
   return {
-    ...JSON.parse(row.payload),
+    ...row.payload,
     id: row.id,
     treeId: row.tree_id,
     source: row.source,
@@ -83,52 +63,68 @@ function parseFinding(row) {
   };
 }
 
-export function listTrees(includeArchived = false) {
-  return treeList.all(includeArchived ? 1 : 0).map(parseTree);
+export async function listTrees(includeArchived = false) {
+  await ready;
+  const rows = includeArchived
+    ? await sql`SELECT * FROM trees ORDER BY id`
+    : await sql`SELECT * FROM trees WHERE archived = FALSE ORDER BY id`;
+  return rows.map(parseTree);
 }
 
-export function getTree(id) {
-  return parseTree(treeGet.get(id));
+export async function getTree(id) {
+  await ready;
+  const rows = await sql`SELECT * FROM trees WHERE id = ${id}`;
+  return parseTree(rows[0]);
 }
 
-export function saveTree(tree, source) {
-  const now = new Date().toISOString();
-  const existing = treeGet.get(tree.id);
-  const archived = tree.archived || tree.status === "Removed" ? 1 : 0;
-  treePut.run({
-    id: tree.id,
-    payload: JSON.stringify(tree),
-    source,
-    archived,
-    createdAt: existing?.created_at || now,
-    updatedAt: now
-  });
-  return getTree(tree.id);
+export async function saveTree(tree, source) {
+  await ready;
+  const archived = Boolean(tree.archived || tree.status === "Removed");
+  const payload = JSON.stringify(tree);
+  const rows = await sql`
+    INSERT INTO trees (id, payload, source, archived)
+    VALUES (${tree.id}, ${payload}::jsonb, ${source}, ${archived})
+    ON CONFLICT(id) DO UPDATE SET
+      payload = EXCLUDED.payload,
+      source = EXCLUDED.source,
+      archived = EXCLUDED.archived,
+      updated_at = NOW()
+    RETURNING *
+  `;
+  return parseTree(rows[0]);
 }
 
-export function archiveTree(id) {
-  const result = treeArchive.run(new Date().toISOString(), id);
-  return result.changes > 0;
+export async function archiveTree(id) {
+  await ready;
+  const rows = await sql`
+    UPDATE trees SET archived = TRUE, updated_at = NOW()
+    WHERE id = ${id}
+    RETURNING id
+  `;
+  return rows.length > 0;
 }
 
-export function listFindings(treeId = null) {
-  return findingList.all(treeId, treeId).map(parseFinding);
+export async function listFindings(treeId = null) {
+  await ready;
+  const rows = treeId
+    ? await sql`SELECT * FROM findings WHERE tree_id = ${treeId} ORDER BY created_at DESC`
+    : await sql`SELECT * FROM findings ORDER BY created_at DESC`;
+  return rows.map(parseFinding);
 }
 
-export function saveFinding(finding, source) {
-  const now = new Date().toISOString();
-  const id = finding.id || crypto.randomUUID();
-  findingPut.run({
-    id,
-    treeId: finding.treeId || null,
-    source,
-    category: finding.category,
-    notes: finding.notes || "",
-    latitude: finding.latitude ?? null,
-    longitude: finding.longitude ?? null,
-    payload: JSON.stringify(finding),
-    createdAt: now,
-    updatedAt: now
-  });
-  return listFindings().find(item => item.id === id);
+export async function saveFinding(finding, source) {
+  await ready;
+  const id = finding.id || randomUUID();
+  const payload = JSON.stringify(finding);
+  const rows = await sql`
+    INSERT INTO findings (
+      id, tree_id, source, category, notes, latitude, longitude, payload
+    ) VALUES (
+      ${id}, ${finding.treeId || null}, ${source}, ${finding.category},
+      ${finding.notes || ""}, ${finding.latitude ?? null},
+      ${finding.longitude ?? null}, ${payload}::jsonb
+    )
+    RETURNING *
+  `;
+  return parseFinding(rows[0]);
 }

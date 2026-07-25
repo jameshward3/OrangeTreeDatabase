@@ -10,10 +10,10 @@
     "test": "node --test"
   },
   "engines": {
-    "node": ">=20"
+    "node": "20.x"
   },
   "dependencies": {
-    "better-sqlite3": "^12.2.0",
+    "@neondatabase/serverless": "^1.0.1",
     "express": "^5.1.0"
   }
 }

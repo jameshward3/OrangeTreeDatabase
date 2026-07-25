@@ -9,10 +9,10 @@ records and contributes field findings.
 - `OrangeTrees` → `/v1/trees` for inventory reads and edits
 - `CanopyQuest` → `/v1/trees` for map/game context
 - `CanopyQuest` → `/v1/findings` for observations, verifications, and issues
-- SQLite on a persistent server volume holds the combined record
+- Neon Postgres, connected through Vercel Marketplace, holds the combined record
 
-The GitHub repository stores the service code. The SQLite file must live on a
-persistent volume supplied by the server that runs this service.
+The GitHub repository stores the service code. Vercel hosts the API functions,
+and the connected Postgres integration stores data durably between invocations.
 
 ## Run locally
 
@@ -26,10 +26,11 @@ The default API is `http://localhost:8787`. Check it with `GET /health`.
 
 ## Production configuration
 
-Set:
+Deploy the repository as a Vercel project, install the Neon integration from the
+Vercel Marketplace, and connect it to the project. Neon injects `DATABASE_URL`.
 
-- `DATABASE_PATH` to a path on a persistent volume, such as
-  `/var/lib/orange-tree-database/orange-trees.sqlite`
+Also set:
+
 - `ALLOWED_ORIGINS` to the exact public origins that host the two portals
 - `WRITE_TOKEN` to a strong secret if writes are routed through a trusted proxy
 
