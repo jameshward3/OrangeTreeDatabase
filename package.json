@@ -10,7 +10,7 @@
     "test": "node --test"
   },
   "engines": {
-    "node": "20.x"
+    "node": "24.x"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.1",
