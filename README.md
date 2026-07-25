@@ -47,3 +47,21 @@ add portal authentication or a server-side proxy before enabling the token.
 - `GET /v1/findings`
 - `GET /v1/findings?treeId=ORG-MAIN-000001`
 - `POST /v1/findings`
+- `PATCH /v1/findings/:id/verification`
+- `POST /v1/players`
+- `GET /v1/players/:id`
+- `GET /v1/players/:id/dashboard`
+- `GET /v1/captures?playerId=:id`
+- `POST /v1/captures` with an `Idempotency-Key` header
+- `GET /v1/leaderboards?period=weekly&metric=xp`
+
+Game records are normalized into durable `players`, `captures`,
+`xp_transactions`, `player_quests`, and `player_achievements` tables. Captures
+also create a linked finding so OrangeTrees can review them through the
+existing findings workflow. The previous tree and finding routes remain
+backward compatible.
+
+Public writes are bounded by request-size limits, input validation, CORS, and
+per-client rate limits. Submissions outside the City of Orange are rejected;
+uncertain GPS, duplicate images, nearby repeats, and impossible movement are
+preserved with a `review` status instead of being discarded.
