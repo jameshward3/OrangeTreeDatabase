@@ -348,6 +348,7 @@ async function updatePlayerQuests(playerId) {
     WHERE player_id = ${playerId}
       AND captured_at >= DATE_TRUNC('week', NOW())
       AND confirmed_species IS NOT NULL
+      AND LOWER(confirmed_species) <> 'unknown'
   `;
   const dailyCount = Number(dailyRows[0]?.capture_count || 0);
   const diversityCount = Number(diversityRows[0]?.species_count || 0);
@@ -380,7 +381,9 @@ async function updateAchievements(playerId) {
   const totals = await sql`
     SELECT
       COUNT(*)::int AS captures,
-      COUNT(DISTINCT confirmed_species)::int AS species,
+      COUNT(DISTINCT confirmed_species) FILTER (
+        WHERE confirmed_species IS NOT NULL AND LOWER(confirmed_species) <> 'unknown'
+      )::int AS species,
       COUNT(*) FILTER (WHERE verification_status = 'verified')::int AS verified
     FROM captures WHERE player_id = ${playerId}
   `;
@@ -573,7 +576,9 @@ export async function getPlayerDashboard(playerId) {
   const speciesRows = await sql`
     SELECT confirmed_species, COUNT(*)::int AS captures
     FROM captures
-    WHERE player_id = ${playerId} AND confirmed_species IS NOT NULL
+    WHERE player_id = ${playerId}
+      AND confirmed_species IS NOT NULL
+      AND LOWER(confirmed_species) <> 'unknown'
     GROUP BY confirmed_species
     ORDER BY captures DESC, confirmed_species
   `;
@@ -612,20 +617,26 @@ export async function listLeaderboard(period = "weekly", metric = "xp") {
   if (metric === "species-diversity") {
     rows = periodStart === "day"
       ? await sql`
-          SELECT p.id, p.display_name, COUNT(DISTINCT c.confirmed_species)::int AS value
+          SELECT p.id, p.display_name, COUNT(DISTINCT c.confirmed_species) FILTER (
+            WHERE c.confirmed_species IS NOT NULL AND LOWER(c.confirmed_species) <> 'unknown'
+          )::int AS value
           FROM players p LEFT JOIN captures c ON c.player_id = p.id AND c.captured_at >= DATE_TRUNC('day', NOW())
           WHERE p.moderation_status = 'active'
           GROUP BY p.id ORDER BY value DESC, p.created_at LIMIT 50
         `
       : periodStart === "week"
         ? await sql`
-            SELECT p.id, p.display_name, COUNT(DISTINCT c.confirmed_species)::int AS value
+            SELECT p.id, p.display_name, COUNT(DISTINCT c.confirmed_species) FILTER (
+              WHERE c.confirmed_species IS NOT NULL AND LOWER(c.confirmed_species) <> 'unknown'
+            )::int AS value
             FROM players p LEFT JOIN captures c ON c.player_id = p.id AND c.captured_at >= DATE_TRUNC('week', NOW())
             WHERE p.moderation_status = 'active'
             GROUP BY p.id ORDER BY value DESC, p.created_at LIMIT 50
           `
         : await sql`
-            SELECT p.id, p.display_name, COUNT(DISTINCT c.confirmed_species)::int AS value
+            SELECT p.id, p.display_name, COUNT(DISTINCT c.confirmed_species) FILTER (
+              WHERE c.confirmed_species IS NOT NULL AND LOWER(c.confirmed_species) <> 'unknown'
+            )::int AS value
             FROM players p LEFT JOIN captures c ON c.player_id = p.id
             WHERE p.moderation_status = 'active'
             GROUP BY p.id ORDER BY value DESC, p.created_at LIMIT 50

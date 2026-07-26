@@ -39,6 +39,12 @@ add portal authentication or a server-side proxy before enabling the token.
 
 ## API
 
+`POST /v1/identify/leaf` accepts a JPEG or PNG leaf image and proxies it to
+Pl@ntNet with `organs=leaf`. Configure `PLANTNET_API_KEY` in the private server
+environment; the key is never exposed to the browser. If the index is
+unavailable, the endpoint fails closed and CanopyQuest records the species as
+`Unknown`.
+
 - `GET /v1/trees`
 - `GET /v1/trees?includeArchived=true`
 - `GET /v1/trees/:id`

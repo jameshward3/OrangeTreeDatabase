@@ -15,6 +15,7 @@ import {
   verifyFinding
 } from "./store.js";
 import { sanitizeDisplayName, validCapture } from "./game.js";
+import { identifyLeaf } from "./species.js";
 
 const app = express();
 const port = Number(process.env.PORT || 8787);
@@ -81,10 +82,24 @@ app.get(["/", "/health"], (_request, response) => {
   response.json({
     ok: true,
     service: "OrangeTreeDatabase",
-    version: 2,
-    routes: ["/v1/trees", "/v1/findings", "/v1/players", "/v1/captures", "/v1/leaderboards"]
+    version: 3,
+    routes: ["/v1/trees", "/v1/findings", "/v1/players", "/v1/captures", "/v1/leaderboards", "/v1/identify/leaf"]
   });
 });
+
+app.post(
+  "/v1/identify/leaf",
+  rateLimit,
+  express.raw({ type: ["image/jpeg", "image/png"], limit: "8mb" }),
+  async (request, response, next) => {
+    try {
+      if (!Buffer.isBuffer(request.body) || request.body.length === 0) {
+        return response.status(400).json({ error: "A JPEG or PNG leaf photo is required" });
+      }
+      response.json(await identifyLeaf(request.body));
+    } catch (error) { next(error); }
+  }
+);
 
 app.get("/v1/trees", async (request, response, next) => {
   try {

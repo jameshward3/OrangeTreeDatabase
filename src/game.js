@@ -87,6 +87,11 @@ export function validCapture(capture) {
 
 export function captureRisk(capture, previousCapture = null, duplicateImage = false) {
   const flags = [];
+  const species = String(capture.confirmedSpecies || capture.speciesPrediction || "Unknown").trim().toLowerCase();
+  const leafHash = capture.imageMetadata?.leafPhotoHash;
+  if (species === "unknown" || Number(capture.speciesConfidence) < 0.8 || !leafHash) {
+    flags.push("unconfirmed-species");
+  }
   if (!pointInPolygon(Number(capture.latitude), Number(capture.longitude))) flags.push("outside-boundary");
   if (Number(capture.gpsAccuracy) > 50) flags.push("low-gps-confidence");
   if (duplicateImage) flags.push("repeated-image");
