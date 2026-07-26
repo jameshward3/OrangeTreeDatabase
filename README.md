@@ -14,6 +14,12 @@ records and contributes field findings.
 The GitHub repository stores the service code. Vercel hosts the API functions,
 and the connected Postgres integration stores data durably between invocations.
 
+The OrangeTrees street-grid index can be imported idempotently with
+`npm run import:orangetrees-index -- "/path/to/OrangeTrees/Tree Inventory/index.html"`.
+Imported points intentionally use `Unknown`, `Needs Review`, and
+`awaiting-confirmation`; randomized demo species are never promoted into the
+shared inventory.
+
 ## Run locally
 
 ```bash
